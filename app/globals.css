@@ -207,3 +207,8 @@ dt,.compare small{font-size:.84rem;color:var(--muted);margin-bottom:3px}dd,.comp
 .wiringDone{border-top:1px solid var(--border);padding-top:12px;display:grid;gap:6px;overflow-wrap:anywhere}
 .wiring button:disabled{cursor:default}
 @media(max-width:680px){.wiring{padding:14px}.wiringInput{flex-direction:column;align-items:stretch}.wiringTop .modelbtn{max-width:100%}}
+
+.aic-auth{width:min(100% - 32px,420px);margin:clamp(36px,12vh,110px) auto}
+.aic-auth .panel{padding:24px}
+.aic-auth label{display:grid;gap:6px}
+.aic-auth input,.aic-access input{min-width:0;width:100%;padding:10px 12px;background:#17191d;border:1px solid #3b3e44;border-radius:8px;color:inherit}

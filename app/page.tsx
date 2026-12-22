@@ -1,2 +1,2 @@
-import Workshop from './workshop'
-export default function Page(){return <Workshop/>}
+import WorkshopGate from './workshop-gate'
+export default function Page(){return <WorkshopGate/>}

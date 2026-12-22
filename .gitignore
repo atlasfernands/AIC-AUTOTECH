@@ -43,3 +43,8 @@ yarn-error.log*
 
 # OS metadata
 .DS_Store
+
+!.env.example
+# Never include an owner data archive in this public repository.
+*AutoTech-Backup*.json
+*AutoTech-Backup*.zip

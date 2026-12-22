@@ -35,7 +35,7 @@ function Query({value,change,placeholder,focus}){return <div className="searchbo
 function Select({options,value,change,label,empty='Todos',required=false,disabled=false}){
  return <div className="select"><select aria-label={label||empty} value={value||''} onChange={e=>change(e.target.value)} required={required} disabled={disabled}>{empty!==false&&<option value="">{empty}</option>}{options.map(o=>Array.isArray(o)?<option key={o[0]} value={o[0]}>{o[1]}</option>:<option key={o} value={o}>{o}</option>)}</select><ChevronDown size={16}/></div>}
 function Tabs({options,value,change}){return <div className="toggles">{options.map(v=><button type="button" key={v} aria-pressed={v===value} onClick={()=>change(v)}>{v}</button>)}</div>}
-function Add({onClick,children,alt}){return <button type="button" className={'btn '+(alt?'':'primary')} onClick={onClick}><Plus size={17}/>{children}</button>}
+function Add({onClick,children,alt}){const {canEdit}=useApp();if(!canEdit)return null;return <button type="button" className={'btn '+(alt?'':'primary')} onClick={onClick}><Plus size={17}/>{children}</button>}
 function Modal({title,children,wide=false,foot,dirty=false}){
  const {pop}=useApp(),ref=useRef(null)
  function close(){if(!dirty||confirm('Descartar as alterações ainda não salvas?'))pop()}
@@ -54,7 +54,7 @@ function New(){
  const {create,pop}=useApp()
  return <Modal title="Novo registro"><div className="newgrid">{['incident','vehicle','model','board','part','link','guide','doc'].map(k=>{const Icon=ic[k];return <button key={k} onClick={()=>{pop();create(k)}}><Icon size={22}/>{kinds[k]}</button>})}</div></Modal>}
 function Shell(){
- const {page,go,open,setup,scope,params}=useApp()
+ const {page,go,open,setup,scope,params,canEdit}=useApp()
  const [side,setSide]=state(false),[shrink,setShrink]=state(false)
  const date=new Date().toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'long',year:'numeric',timeZone:'America/Sao_Paulo'}).replace(/^./,c=>c.toUpperCase())
  useEffect(()=>{setSide(false);window.scrollTo({top:0})},[page,params])
@@ -70,14 +70,17 @@ function Shell(){
  <button className="icon desktop" title="Alternar menu" onClick={()=>setShrink(!shrink)}><PanelLeft size={20}/></button>
  <button className="icon mobile" aria-label="Abrir menu" onClick={()=>setSide(true)}><Menu size={23}/></button><button onClick={()=>go('home')} className="mobile"><Logo/></button>
  <button className="topsearch" aria-label="Busca rápida" onClick={()=>open('search')}><Search size={19}/><span>Buscar veículo, componente, fio, código...</span><kbd>Ctrl K</kbd></button>
- <button className="btn primary new" onClick={()=>open('new')} aria-label="Novo registro"><Plus size={20}/><span>Novo registro</span></button>
+ {canEdit&&<button className="btn primary new" onClick={()=>open('new')} aria-label="Novo registro"><Plus size={20}/><span>Novo registro</span></button>}
  </div></div><div className="container"><div className="title"><h1>{menus.find(e=>e[0]===page)[1]}</h1>{page==='home'&&<span><CalendarDays size={16}/>{date}</span>}</div>
  <Body key={page+scope+JSON.stringify(params)}/></div></main></div>
 }
-export default function Workshop(){
+export default function Workshop({account}){
+ const canEdit=account.role==='admin'
  const [d,set]=state({}),[scope,setScope]=state('torino'),[loc,route]=state({page:'home',params:{}}),[stack,layers]=state([])
  const [error,err]=state(''),[message,msg]=state(''),[recent,hist]=state([])
  const all=Object.values(d).filter(v=>!v.removed),items=k=>all.filter(v=>v.kind===k),models=items('model'),vehicles=items('vehicle'),vehicle=vehicles.find(v=>v.id===scope),m=models.find(v=>v.id===(vehicle?.model||scope))||models[0],setup=d.global,fav=setup?.fav||[]
+ const [localFav,setLocalFav]=state([])
+ useEffect(()=>{if(!canEdit){try{setLocalFav(JSON.parse(localStorage.getItem('aic-reader-fav:'+account.email)||'[]'))}catch{}}},[canEdit,account.email])
  const belongs=v=>v.vehicle?v.vehicle===vehicle?.id:v.model===m.id
  const toast=s=>{msg(s);setTimeout(()=>msg(''),3300)}
  function remember(id){setScope(id);try{localStorage.setItem('aic-model',id)}catch{}}
@@ -88,7 +91,7 @@ export default function Workshop(){
   window.scrollTo({top:0})
  }
  const choose=id=>go(loc.page,{scope:id})
- function open(type,v){layers(s=>[...s,{type,v,key:uid()}])}
+ function open(type,v){if(!canEdit&&['new','edit'].includes(type))return;layers(s=>[...s,{type,v,key:uid()}])}
  function pop(){layers(s=>s.slice(0,-1))}
  useEffect(()=>{
   function sync(){
@@ -105,10 +108,12 @@ export default function Workshop(){
   return()=>{window.removeEventListener('popstate',sync);window.removeEventListener('keydown',keys)}
  },[])
  async function save(cards,message='Registro salvo'){
+  if(!canEdit)throw Error('Esta conta é somente para consulta.')
   const result=await api('records',{method:'POST',body:JSON.stringify(cards)})
   set(prev=>({...prev,...collect(result)}));if(message)toast(message);return result
  }
  function create(kind,props={}){
+  if(!canEdit)return
   const common={id:uid(),name:'',rev:0,kind,review:'Em investigação',author:setup.user,files:[]}
   if(kind!=='model')common.model=m.id
   if(!['model','vehicle'].includes(kind)&&vehicle)common.vehicle=vehicle.id
@@ -124,10 +129,10 @@ export default function Workshop(){
   hist(ids);try{localStorage.setItem('aic-recent',JSON.stringify(ids))}catch{}
   open('detail',v)
  }
- const toggle=id=>save([{...setup,fav:fav.includes(id)?fav.filter(k=>k!==id):[...fav,id]}],'').catch(e=>toast(e.message))
- if(!setup)return <div className="loading"><Logo/>{error?<><p>{error}</p><button className="btn" onClick={()=>window.location.reload()}>Tentar novamente</button><a href="/signin-with-chatgpt?return_to=/" target="_top">Entrar com ChatGPT</a></>:<LoaderCircle className="spin"/>}</div>
+ const toggle=id=>{const list=canEdit?fav:localFav,next=list.includes(id)?list.filter(k=>k!==id):[...list,id];if(!canEdit){setLocalFav(next);try{localStorage.setItem('aic-reader-fav:'+account.email,JSON.stringify(next))}catch{};return}return save([{...setup,fav:next}],'').catch(e=>toast(e.message))}
+ if(!setup)return <div className="loading"><Logo/>{error?<><p>{error}</p><button className="btn" onClick={()=>window.location.reload()}>Tentar novamente</button><a href="/entrar">Voltar para entrar</a></>:<LoaderCircle className="spin"/>}</div>
  const layersByType={detail:Detail,past:Detail,edit:Edit,models:Models,search:SearchPage,new:New,history:Versions,image:Preview,compare:Compare}
- return <Context.Provider value={{d,all,items,models,vehicles,m,scope,vehicle,belongs,save,go,choose,open,create,view,pop,toast,...loc,fav,toggle,setup,recent}}>
+ return <Context.Provider value={{d,all,items,models,vehicles,m,scope,vehicle,belongs,save,go,choose,open,create,view,pop,toast,...loc,fav:canEdit?fav:localFav,toggle,setup,recent,canEdit,account}}>
  <Shell/>{stack.map(({type,v,key})=>{const Pane=layersByType[type];return <Pane key={key} v={['detail','history'].includes(type)?d[v.id]||v:v} past={type==='past'}/>})}
  {message&&<div role="status" className="toast">{message}</div>}</Context.Provider>
 }
@@ -458,12 +463,13 @@ function Edit({v:initial}){
  <h3>Conclusão</h3><div className="formgrid">{fields('*cause *repair supplies *result')}</div></>}
  <div className="formgrid">{fields('*notes')}{select('review',reviews,false)}{input('author')}{input('source',{wide:true})}</div>
  <div className="line spread wrap"><h3>{k==='board'?'Foto da central':'Fotos e anexos'}</h3><label className="btn upload"><Paperclip size={16}/>Anexar arquivo<input type="file" multiple accept={k==='board'?'image/*':'image/*,application/pdf'} onChange={e=>{queue([...pending,...Array.from(e.target.files||[])]);e.target.value=''}}/></label></div>
- <small>{k==='board'?'A primeira imagem serve de fundo para marcar as posições. ':''}Até 12 MB por arquivo. Acesso privado.</small>
+ <small>{k==='board'?'A primeira imagem serve de fundo para marcar as posições. ':''}Até 4 MB por arquivo. Acesso privado.</small>
  <Files files={d.files} remove={i=>field({files:d.files.filter((_,j)=>j!==i)})}/>{pending.map((v,i)=><div className="line" key={i}><span className="ell flex1">{v.name}</span><button className="icon" type="button" onClick={()=>queue(pending.filter((_,j)=>j!==i))} title="Remover"><X size={17}/></button></div>)}
  <datalist id="sistemas">{systems.map(x=><option key={x} value={x}/>)}</datalist>
  </>}</form></Modal>
 }
 function Detail({v,past}){
+ const {canEdit}=useApp()
  const {d,all,go,open,create,save,pop,view,m,scope,vehicle}=useApp()
  const [error,err]=state('')
  const inc=v.kind==='incident',isModel=['vehicle','model'].includes(v.kind),isPart=v.kind==='part',isLink=v.kind==='link',isBoard=v.kind==='board'
@@ -481,8 +487,8 @@ function Detail({v,past}){
  const fields=Object.keys(captions).filter(k=>!['state','review','name','steps'].includes(k)&&(v[k]||k==='amps'&&v.type==='Fusível'||k==='fn'&&isPart))
  return <Modal title={kinds[v.kind]+(past?' · Versão anterior':'')} wide foot={past?<small>Registro de leitura</small>:<>
  <button title="Histórico de versões" className="btn" onClick={()=>open('history',v)}><History size={17}/>Versões</button>
- {removable&&<button className="icon danger" title="Remover registro" onClick={()=>change('remove')}><Trash2 size={17}/></button>}
- <span className="flex1"/><button className="btn primary" onClick={()=>open('edit',v)}><Pencil size={16}/>Editar</button></>}>
+ {canEdit&&removable&&<button className="icon danger" title="Remover registro" onClick={()=>change('remove')}><Trash2 size={17}/></button>}
+ <span className="flex1"/>{canEdit&&<button className="btn primary" onClick={()=>open('edit',v)}><Pencil size={16}/>Editar</button>}</>}>
  <div className="stack">
  <div className="line spread"><h2 className="detailtitle">{v.name}</h2>{!past&&<Fav v={v}/>}</div>
  <div className="line wrap">{inc&&<Status v={v.state}/>}<Status v={v.review}/><small>{v.changed?new Date(v.changed).toLocaleString('pt-BR'):'Acervo inicial'}</small></div>{error&&<p className="error">{error}</p>}
@@ -503,20 +509,20 @@ function Detail({v,past}){
  {inc&&<><h3>Medições · {v.measures?.length||0}</h3>{v.measures?.map((r,i)=><dl className="facts" key={i}>{Object.keys(r).map(k=><div key={k}><dt>{captions[k]}</dt><dd>{r[k]}</dd></div>)}</dl>)}
  <h3>Checklist · {(v.checks||[]).filter(r=>r.result!=='Pendente').length}/{v.checks?.length||0}</h3>
  <div>{v.checks?.map((r,i)=><div key={i} className="checkresult"><div className="flex1">{r.text}{r.condition&&<small>Se o resultado anterior for “{r.condition}”</small>}{r.note&&<small>{r.note}</small>}</div><Status v={r.result}/></div>)}</div>
- {!past&&<button className="btn" onClick={()=>open('edit',v)}>Atualizar diagnóstico e checklist</button>}</>}
+ {canEdit&&!past&&<button className="btn" onClick={()=>open('edit',v)}>Atualizar diagnóstico e checklist</button>}</>}
  <Files files={v.files}/>
  {!past&&related.length>0&&<div><h3>Registros relacionados</h3>{related.map(x=><Row key={x.id} v={x}/>)}</div>}
  </div></Modal>
 }
 function Versions({v}){
- const {open,save,pop,all}=useApp(),[list,set]=state([]),[error,err]=state('')
+ const {open,save,pop,all,canEdit}=useApp(),[list,set]=state([]),[error,err]=state('')
  useEffect(()=>{api('records?history='+v.id).then(set).catch(e=>err(e.message))},[v.id])
  async function recover(old){
   if(!confirm('Recuperar esta versão? A atual continuará no histórico.'))return
   if(refs.some(k=>old[k]&&!all.some(v=>v.id===old[k]))){err('Recupere os registros vinculados antes de restaurar esta versão.');return}
   try{await save([{...old,rev:v.rev,removed:false}]);pop()}catch(e){err(e.message)}
  }
- return <Modal title="Histórico de versões"><h3>{v.name}</h3>{error&&<p className="error">{error}</p>}{list.map((c,i)=><div className="version" key={c.rev}><button className="flex1" onClick={()=>open('past',c)}><strong>{c.removed?'Removido':c.rev?'Revisão '+c.rev:'Registro inicial'}{!i?' · Atual':''}</strong><small>{c.changed?new Date(c.changed).toLocaleString('pt-BR'):c.source||'Acervo inicial'}</small></button>{i>0&&!c.removed&&<button className="btn" onClick={()=>recover(c)}>Recuperar</button>}</div>)}</Modal>
+ return <Modal title="Histórico de versões"><h3>{v.name}</h3>{error&&<p className="error">{error}</p>}{list.map((c,i)=><div className="version" key={c.rev}><button className="flex1" onClick={()=>open('past',c)}><strong>{c.removed?'Removido':c.rev?'Revisão '+c.rev:'Registro inicial'}{!i?' · Atual':''}</strong><small>{c.changed?new Date(c.changed).toLocaleString('pt-BR'):c.source||'Acervo inicial'}</small></button>{canEdit&&i>0&&!c.removed&&<button className="btn" onClick={()=>recover(c)}>Recuperar</button>}</div>)}</Modal>
 }
 function Incidents(){
  const {d,items,models,vehicles,params,create,open}=useApp(),list=items('incident').sort((a,b)=>b.date.localeCompare(a.date))
@@ -543,8 +549,23 @@ function Compare({v}){
  {lines.map(k=><div className="compare" key={k}><small>{captions[k]||'Medições'}</small><div className="pair"><span>{value(l,k)||'—'}</span><span>{value(r,k)||'—'}</span></div></div>)}</div></Modal>
 }
 function asData(blob){return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(blob)})}
+function ReaderAccess(){
+ const [list,set]=state([]),[email,change]=state(''),[note,say]=state(''),[busy,wait]=state(false),[invite,setInvite]=state('')
+ const reload=()=>api('access').then(set)
+ useEffect(()=>{reload().catch(e=>say(e.message))},[])
+ async function update(action,value){
+  wait(true);say('');setInvite('')
+  try{const result=await api('access',{method:'POST',body:JSON.stringify({action,email:value})});setInvite(result.code||'');change('');await reload();say(result.code?'Convite criado para '+value+'. Vence em 7 dias.':action==='approve'?'Acesso de consulta liberado.':'Acesso removido.')}
+  catch(e){say(e.message)}finally{wait(false)}
+ }
+ return <Section title="Pessoas autorizadas"><div className="stack inset aic-access">
+ <p>Envie o código apenas para a pessoa aprovada. Ela cria a conta com o e-mail que você cadastrou. Só você pode editar.</p>
+ <form className="line wrap" onSubmit={e=>{e.preventDefault();update('approve',email)}}><label className="flex1">E-mail da pessoa<input type="email" required value={email} onChange={e=>change(e.target.value)}/></label><button className="btn primary" disabled={busy}>Autorizar consulta</button></form>
+ {list.map(v=><div className="line spread" key={v.email}><span>{v.email} · {v.status}</span>{v.status==='Revogado'?<button className="btn" disabled={busy} onClick={()=>update('approve',v.email)}>Autorizar</button>:<button className="btn" disabled={busy} onClick={()=>update('revoke',v.email)}>Revogar</button>}</div>)}
+ {note&&<p role="status">{note}</p>}{invite&&<label>Código de convite<input value={invite} readOnly onFocus={e=>e.target.select()}/></label>}</div></Section>
+}
 function Backup(){
- const {d,setup,open,save}=useApp()
+ const {d,setup,open,save,canEdit,account}=useApp()
  const [progress,set]=state(''),[busy,b]=state(false)
  async function download(){
   b(true);set('Reunindo fichas…')
@@ -589,16 +610,19 @@ function Backup(){
    set('Importação concluída.')
   }catch(e){set('Importação interrompida. '+e.message)}finally{b(false)}
  }
- return <div className="stack"><Section title="Minha oficina" actions={<button className="btn" onClick={()=>open('edit',setup)}><Pencil size={16}/>Editar</button>}><dl className="facts inset"><div><dt>Nome de exibição</dt><dd>{setup.user}</dd></div><div><dt>Acesso</dt><dd>Privado · ChatGPT</dd></div><div><dt>Frota Euro 5</dt><dd>{setup.e5} ônibus</dd></div><div><dt>Frota Euro 6</dt><dd>{setup.e6} ônibus</dd></div></dl></Section>
- <Section title="Cópia de segurança"><div className="stack inset"><p>Exporte fichas, versões e anexos em um arquivo JSON. Guarde a cópia em local privado. A importação recupera as últimas fichas do arquivo e mantém o histórico atual da oficina.</p>
+ return <div className="stack"><Section title="Minha oficina" actions={canEdit&&<button className="btn" onClick={()=>open('edit',setup)}><Pencil size={16}/>Editar</button>}><dl className="facts inset"><div><dt>Nome de exibição</dt><dd>{setup.user}</dd></div><div><dt>Acesso</dt><dd>Privado · {canEdit?'Administrador':'Somente consulta'}</dd></div><div><dt>Frota Euro 5</dt><dd>{setup.e5} ônibus</dd></div><div><dt>Frota Euro 6</dt><dd>{setup.e6} ônibus</dd></div></dl></Section>
+ {canEdit&&<Section title="Cópia de segurança"><div className="stack inset"><p>Exporte fichas, versões e anexos em um arquivo JSON. Guarde a cópia em local privado. A importação recupera as últimas fichas do arquivo e mantém o histórico atual da oficina.</p>
  <div className="line wrap"><button className="btn primary" disabled={busy} onClick={download}><Download size={17}/>Exportar base</button><label className="btn upload"><Upload size={17}/>Importar cópia<input type="file" accept=".json" disabled={busy} onChange={e=>{const f=e.target.files?.[0];if(f)restore(f);e.target.value=''}}/></label></div>
- {progress&&<Note>{progress}</Note>}</div></Section>
+ {progress&&<Note>{progress}</Note>}</div></Section>}
+ {canEdit&&<ReaderAccess/>}
+ <Section title="Sessão"><div className="line wrap inset"><span>{account.email}</span><button className="btn" onClick={async()=>{await api('session',{method:'POST',body:JSON.stringify({action:'logout'})});location.replace('/entrar')}}>Sair</button></div></Section>
  <Section title="Acesso pelo iPhone"><div className="inset"><p>No Safari, abra Compartilhar e escolha “Adicionar à Tela de Início”. Use a mesma conta para acessar as fichas salvas. A consulta precisa de internet.</p></div></Section></div>
 }
 
 function WiringNote({focus}){
- const {m,vehicle,setup,all,save,go,view,d}=useApp()
+ const {m,vehicle,setup,all,save,go,view,d,canEdit}=useApp()
  const [value,write]=state(''),[busy,wait]=state(false),[result,show]=state(null)
+ if(!canEdit)return null
  async function apply(){
   if(busy||!value.trim())return
   wait(true);show(null)
